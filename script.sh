@@ -7,12 +7,14 @@
 # Fourth parameter is the absolute path of the repository
 # fifth parameter is the folder that contains the package.json for the Meteor app. Defaults to the current directory.
 # sixth parameter is a string of the name of the server for the action to target. Example: two
+# seventh parameter is the mup version to install from npm. Example: 1.5.11. Defaults to "latest".
 mode=$1;
 meteor_deploy_path=$2;
 node_package_manager=$3
 repository_path=$4
 project_path=$5
 server=$6
+mup_version=${7:-latest}
 
 echo "Running MUP GitHub action..."
 
@@ -37,6 +39,21 @@ fi
 # Check repository path
 if [ "${repository_path}" = "" ]; then
 	echo "Invalid repository path passed!"
+	exit 1
+fi
+
+# Check mup version. Only allow a version starting with a digit (e.g. 1.5.11, 1.5.x, 1.6.0-beta.5) or a
+# letters-only npm dist-tag (e.g. latest, next). This keeps npm from reading the value as a local path
+# (e.g. "." or "..") or a flag. It does NOT guard against shell injection: GitHub substitutes inputs into
+# the action.yml `run:` line before this script runs.
+case "${mup_version}" in
+	[0-9]*[!0-9A-Za-z.-]*) mup_version_valid=false ;;
+	[0-9]*) mup_version_valid=true ;;
+	*[!A-Za-z]*) mup_version_valid=false ;;
+	*) mup_version_valid=true ;;
+esac
+if [ "${mup_version_valid}" != "true" ]; then
+	echo "Invalid mup version passed! Expected a version like '1.5.11' or a dist-tag like 'latest' but received '${mup_version}'"
 	exit 1
 fi
 
@@ -100,8 +117,28 @@ elif [ "${node_package_manager}" = "YARN" ]; then
 fi
 
 # Install mup
-echo "Installing MUP..."
-sudo npm install -g mup
+# Defaults to the latest mup. Projects can pin a version with the mup_version input, e.g. when a newer
+# mup changes something their servers can't handle (like a Docker image they can't pull).
+echo "Installing MUP ${mup_version}..."
+if ! sudo npm install -g "mup@${mup_version}"; then
+	echo "ERROR: mup ${mup_version} install failed."
+	exit 1
+fi
+
+# `sudo npm install -g` installs into root's npm prefix, but `mup` below is resolved from this user's PATH
+# (e.g. a setup-node install). Make sure the mup that will run is the one requested, or the pin silently
+# does nothing.
+installed_mup_version=$(mup --version 2>/dev/null | head -n 1 | tr -d '[:space:]')
+if printf '%s\n' "${mup_version}" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+	if [ "${installed_mup_version}" != "${mup_version}" ]; then
+		echo "ERROR: Expected mup ${mup_version} but '$(command -v mup)' reports '${installed_mup_version}'."
+		echo "The mup on PATH is not the one 'sudo npm install -g' installed."
+		exit 1
+	fi
+	echo "mup ${mup_version} installed and verified."
+else
+	echo "Using mup ${installed_mup_version} (requested '${mup_version}')."
+fi
 
 # Go back to the project root
 cd $repository_path
