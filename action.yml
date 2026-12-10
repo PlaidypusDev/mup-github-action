@@ -18,8 +18,13 @@ inputs:
     description: "Name of the individual server for the action to target. Example: two"
     required: false
     default: ""
+  mup_version:
+    description: 'The mup version to install from npm. Example: 1.5.11. Defaults to "latest".'
+    required: false
+    default: "latest"
 runs:
   using: "composite"
   steps:
-    - run: chmod +x ${{github.action_path}}/script.sh && sh ${{github.action_path}}/script.sh ${{ inputs.mode }} ${{ inputs.meteor_deploy_path }} ${{ inputs.package_manager }} ${{ github.workspace }} ${{ inputs.project_path }} ${{ inputs.server }}
+    # Arguments are quoted so an empty `server` still takes its position and `mup_version` stays the 7th argument.
+    - run: chmod +x "${{github.action_path}}/script.sh" && sh "${{github.action_path}}/script.sh" "${{ inputs.mode }}" "${{ inputs.meteor_deploy_path }}" "${{ inputs.package_manager }}" "${{ github.workspace }}" "${{ inputs.project_path }}" "${{ inputs.server }}" "${{ inputs.mup_version }}"
       shell: bash
